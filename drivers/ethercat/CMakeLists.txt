@@ -8,8 +8,13 @@ zephyr_library()
 
 zephyr_library_sources(
     esc_hpmicro.c
-    ecat_e2p_emulation.c
 )
+
+if(CONFIG_DUST_ECAT_SII_FLASH_READONLY)
+    zephyr_library_sources(ecat_sii_readonly.c)
+else()
+    zephyr_library_sources(ecat_e2p_emulation.c)
+endif()
 
 zephyr_library_include_directories(
     .
