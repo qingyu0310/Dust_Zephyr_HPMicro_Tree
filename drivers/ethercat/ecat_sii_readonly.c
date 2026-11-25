@@ -9,19 +9,32 @@
 #include "hpm_esc_regs.h"
 #include "eeprom.h"
 
-/* 镜像保留在固件只读区，不复制到 RAM，也不维护 Flash 擦写索引。 */
+/* 镜像保留在固件只读区，不复制到 RAM，也不维护 Flash 擦写索引。
+ * 超出镜像的部分按空 EEPROM 返回 0xFF：主站扫描 SII 会读到镜像末尾之后，
+ * 直接返回失败会让 SII 解析中断，进而写错 SM0/SM1。 */
 bool ecat_sii_readonly_read(uint32_t word_address, uint8_t *data, uint16_t length)
 {
-    if (data == NULL || word_address > sizeof(aEepromData) / 2U) {
+    if (data == NULL) {
         return false;
     }
 
     const size_t offset = (size_t)word_address * 2U;
-    if ((size_t)length > sizeof(aEepromData) - offset) {
-        return false;
+    const size_t image  = sizeof(aEepromData);
+
+    if (offset >= image) {
+        memset(data, 0xFF, length);
+        return true;
     }
 
-    memcpy(data, aEepromData + offset, length);
+    const size_t available = image - offset;
+    const size_t copy = (length < available) ? length : available;
+
+    memcpy(data, aEepromData + offset, copy);
+
+    if (copy < length) {
+        memset(data + copy, 0xFF, length - copy);
+    }
+
     return true;
 }
 
