@@ -59,6 +59,7 @@ static uintptr_t esc_base(const struct device *dev)
  * SyncManager boundaries, or touch the first/last byte more than once.
  * memcpy on the CPU side permits unaligned SSC buffers without unaligned MMIO.
  */
+__attribute__((section(".isr")))
 static bool esc_pdram_word_access(uint32_t offset, size_t len)
 {
 	return offset >= 0x1000U && offset < 0x10000U &&
@@ -66,6 +67,7 @@ static bool esc_pdram_word_access(uint32_t offset, size_t len)
 		(offset & 3U) == 0U && (len & 3U) == 0U;
 }
 
+__attribute__((section(".isr")))
 static void esc_read_words(uintptr_t addr, void *buf, size_t len)
 {
 	if (((uintptr_t)buf & 3U) == 0U) {
@@ -85,6 +87,7 @@ static void esc_read_words(uintptr_t addr, void *buf, size_t len)
 	}
 }
 
+__attribute__((section(".isr")))
 static void esc_write_words(uintptr_t addr, const void *buf, size_t len)
 {
 	if (((uintptr_t)buf & 3U) == 0U) {
@@ -104,6 +107,7 @@ static void esc_write_words(uintptr_t addr, const void *buf, size_t len)
 }
 #endif
 
+__attribute__((section(".isr")))
 static void esc_read_block(const struct device *dev, uint32_t offset, void *buf, size_t len)
 {
 	const struct hpm_esc_config *cfg = dev->config;
@@ -135,6 +139,7 @@ static volatile uint32_t s_control_value;
 static volatile uint32_t s_control_len;
 static volatile uint32_t s_control_events;
 
+__attribute__((section(".isr")))
 static void esc_read(const struct device *dev, uint32_t offset, void *buf, size_t len)
 {
 	const struct hpm_esc_config *cfg = dev->config;
@@ -167,6 +172,7 @@ static void esc_read(const struct device *dev, uint32_t offset, void *buf, size_
 	}
 }
 
+__attribute__((section(".isr")))
 static void esc_write(const struct device *dev, uint32_t offset, const void *buf, size_t len)
 {
 	const struct hpm_esc_config *cfg = dev->config;
@@ -209,10 +215,7 @@ static void esc_irq_enable(const struct device *dev, bool enable)
 {
 	const struct hpm_esc_config *cfg = dev->config;
 
-	/* 只使能 PDI 中断。
-	 * SYNC0/SYNC1 只有开 DC 同步才需要，现在是 SM-Synchron，使能它们会让 PLIC
-	 * 报一个没有实际事件的 IRQ（spurious）；RESET 中断的处置函数会复位整个 MCU，
-	 * 测试阶段绝不能开。 */
+	/* 暂时只使能 PDI 中断（SM-Synchron 稳跑 1 kHz）；SYNC0/SYNC1/RESET 待排查硬件清标志后再开。 */
 	if (enable) {
 		irq_enable(cfg->irqs[HPM_ESC_IRQ_PDI]);
 	} else {
@@ -299,7 +302,7 @@ static void esc_configure_signals(const struct device *dev)
 
 static void esc_start(const struct device *dev)
 {
-	/* 只用 PDI 中断（SM-Synchron）。SYNC0/SYNC1 属 DC 同步，RESET 会把 MCU 复位。 */
+	/* 暂时只用 PDI 中断。SYNC0/SYNC1/RESET 保持关闭。 */
 	esc_enable_irq((ESC_Type *)esc_base(dev), esc_irq_mask_none);
 	esc_irq_enable(dev, true);
 }
@@ -344,6 +347,7 @@ static void esc_set_link_state_z(const struct device *dev, unsigned int port, bo
 static volatile uint32_t s_isr_cnt[4];
 static volatile uint32_t s_isr_last[4][3];   /* 每路最后一次的 AL_STAT / AL_STAT_CODE / GPR_CFG1 */
 
+__attribute__((section(".isr")))
 static void esc_isr(const void *arg, enum hpm_esc_irq irq)
 {
 	const struct device *dev = arg;
@@ -391,7 +395,7 @@ void esc_isr_report(void)
 }
 
 #define ESC_ISR(n) \
-	static void esc_isr_##n(const void *arg) { esc_isr(arg, n); }
+	__attribute__((section(".isr"))) static void esc_isr_##n(const void *arg) { esc_isr(arg, n); }
 
 ESC_ISR(0)
 ESC_ISR(1)
