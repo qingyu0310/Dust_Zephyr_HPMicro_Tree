@@ -101,24 +101,38 @@ static void soc_init_clock(void)
 }
 
 
-#ifdef CONFIG_NOCACHE_MEMORY
+#if defined(CONFIG_NOCACHE_MEMORY) || defined(CONFIG_DCACHE)
+#include "hpm_pmp_drv.h"
 static void soc_init_pma(void)
 {
+    pma_attr_t pma_attrs[2] = { 0 };
+    uint32_t count = 0U;
+
+#ifdef CONFIG_DCACHE
+    /* Mark entire AHB_SRAM (0xF0200000, 32 KB) non-cacheable for MCAN/SPI/UART DMA buffers. */
+    pma_attrs[count].pma_addr = PMA_NAPOT_ADDR(0xF0200000U, 0x8000U);
+    pma_attrs[count].pma_cfg.val = PMA_CFG(ADDR_MATCH_NAPOT, MEM_TYPE_MEM_NON_CACHE_BUF, AMO_EN);
+    ++count;
+#endif
+
+#ifdef CONFIG_NOCACHE_MEMORY
     volatile uint32_t start_addr = (uint32_t) &_nocache_ram_start;
     volatile uint32_t length = (uint32_t) &_nocache_ram_size;
 
-    if (length == 0) {
-        return;
+    if (length != 0U) {
+        /* Ensure the address and the length are power of 2 aligned */
+        assert((length & (length - 1U)) == 0U);
+        assert((start_addr & (length - 1U)) == 0U);
+
+        pma_attrs[count].pma_addr = PMA_NAPOT_ADDR(start_addr, length);
+        pma_attrs[count].pma_cfg.val = PMA_CFG(ADDR_MATCH_NAPOT, MEM_TYPE_MEM_NON_CACHE_BUF, AMO_EN);
+        ++count;
     }
+#endif
 
-    /* Ensure the address and the length are power of 2 aligned */
-    assert((length & (length - 1U)) == 0U);
-    assert((start_addr & (length - 1U)) == 0U);
-
-    pmp_attr_t pmp_attrs[1] = { 0 };
-    pmp_attrs[0].pmp_addr = PMP_NAPOT_ADDR(start_addr, length);
-    pmp_attrs[0].pmp_cfg.val = PMP_CFG(READ_EN, WRITE_EN, EXECUTE_DIS, ADDR_MATCH_NAPOT, REG_UNLOCK);
-    pmp_config_attributes(&pmp_attrs[0], ARRAY_SIZE(pmp_attrs));
+    if (count > 0U) {
+        pma_config_attributes(&pma_attrs[0], count);
+    }
 }
 #endif
 
@@ -128,7 +142,7 @@ static int hpmicro_soc_init(void)
 
 	key = irq_lock();
 	soc_init_clock();
-#ifdef CONFIG_NOCACHE_MEMORY
+#if defined(CONFIG_NOCACHE_MEMORY) || defined(CONFIG_DCACHE)
 	soc_init_pma();
 #endif
 	irq_unlock(key);
